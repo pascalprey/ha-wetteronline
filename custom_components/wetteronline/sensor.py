@@ -176,11 +176,13 @@ SENSORS: tuple[WoSensorDescription, ...] = (
         value_fn=lambda d: getattr(_day0(d), "sunshine_hours", None),
     ),
     WoSensorDescription(
+        # Forecast total for the calendar day (it still covers hours that lie
+        # ahead and carries a probability), not measured rainfall -- hence no
+        # state_class, like the other "heute" forecast sensors.
         key="today_precipitation",
         name="Niederschlag heute",
         device_class=SensorDeviceClass.PRECIPITATION,
         native_unit_of_measurement=UnitOfPrecipitationDepth.MILLIMETERS,
-        state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda d: getattr(_day0(d), "precipitation", None),
     ),
     WoSensorDescription(

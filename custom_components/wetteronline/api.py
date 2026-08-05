@@ -12,8 +12,10 @@ rendered DOM, so we parse it instead of scraping HTML elements:
 * ``/pollen/v4``           -> pollen forecast (14 allergens)
 * ``/warnings/``           -> severe-weather warnings
 
-A second blob — ``<script id="wo-global-json">`` — carries per-day precipitation
-amount (mm) and relative sunshine duration, which are not in ``ng-state``.
+Per-day precipitation amount (mm) and relative sunshine duration are not part of
+those API payloads; they come from the ``p_city_local/forecast`` entry of the
+same blob (``longTerm``).  Older pages carried that list in a second blob,
+``<script id="wo-global-json">``, which is still read as a fallback.
 
 This module is free of Home Assistant imports so the parser can be unit-tested
 standalone against a saved HTML file.
@@ -130,7 +132,7 @@ class DailyForecast:
     uv_index: int | None = None
     uv_description: str | None = None  # e.g. "moderate", "very_high"
     sunshine_hours: float | None = None
-    sunshine_relative: int | None = None  # % of possible sunshine
+    sunshine_relative: int | None = None  # WetterOnline sunshine class 0-3
     condition: str | None = None
     precipitation_probability: int | None = None
     precipitation: float | None = None  # mm
@@ -297,7 +299,12 @@ def parse_weather(raw_html: str, *, now: date | None = None) -> WeatherData:
     _parse_geo(raw_html, data)
     _parse_current(_find(state, "/blending/shortcast/"), data)
     _parse_hourly(_find(state, "/blending/shortcast/"), data)
-    _parse_daily(_find(state, "/blending/forecast/"), globals_, data)
+    _parse_daily(
+        _find(state, "/blending/forecast/"),
+        state.get("p_city_local/forecast"),
+        globals_,
+        data,
+    )
     _parse_astro(_find(state, "/astro/days/"), data, now)
     _parse_pollen(_find(state, "/pollen/v4"), data)
     _parse_warnings(_find(state, "/warnings/"), data)
@@ -374,14 +381,42 @@ def _parse_hourly(short: dict | None, data: WeatherData) -> None:
         )
 
 
+def _longterm_entries(local_forecast: dict | None, globals_: dict) -> list:
+    """The per-day list carrying precipitation amount (mm) and relative sunshine.
+
+    Today it lives in the ng-state blob ``p_city_local/forecast`` under
+    ``longTerm``; older pages shipped the same list in ``wo-global-json`` as
+    ``metadata_p_city_local_LongTerm``.  Both are checked so the parser keeps
+    working on either page variant.
+    """
+    if isinstance(local_forecast, dict):
+        entries = local_forecast.get("longTerm")
+        if isinstance(entries, list) and entries:
+            return entries
+    if globals_:
+        entries = globals_.get("metadata_p_city_local_LongTerm")
+        if isinstance(entries, list):
+            return entries
+    return []
+
+
 def _parse_daily(
-    forecast: dict | None, globals_: dict, data: WeatherData
+    forecast: dict | None,
+    local_forecast: dict | None,
+    globals_: dict,
+    data: WeatherData,
 ) -> None:
     if not isinstance(forecast, dict):
         return
-    # Per-day precipitation amount (mm) and relative sunshine live in the
-    # separate wo-global-json blob, aligned by index (both start today).
-    longterm = globals_.get("metadata_p_city_local_LongTerm", []) if globals_ else []
+    # Precipitation amount (mm) and relative sunshine are not part of the
+    # /blending/forecast/ payload -- they come from the long-term list, which is
+    # matched by date (with the index as fallback: both lists start today).
+    longterm = _longterm_entries(local_forecast, globals_)
+    by_date = {
+        str(e["date"])[:10]: e
+        for e in longterm
+        if isinstance(e, dict) and e.get("date")
+    }
 
     for i, d in enumerate(forecast.get("days", []) or []):
         if not isinstance(d, dict):
@@ -415,9 +450,17 @@ def _parse_daily(
             wind_gust_speed=gust,
             smog_level=d.get("smog_level"),
         )
-        if i < len(longterm) and isinstance(longterm[i], dict):
-            day.precipitation = _num(longterm[i].get("precipitationAmount24"))
-            day.sunshine_relative = _int(longterm[i].get("relativeSunshineDuration"))
+        if by_date:
+            extra = by_date.get(str(d.get("date", ""))[:10])
+        elif i < len(longterm):
+            # Date-less payload: fall back to positional alignment.
+            extra = longterm[i]
+        else:
+            extra = None
+        if isinstance(extra, dict):
+            mm = _num(extra.get("precipitationAmount24"))
+            day.precipitation = round(mm, 1) if mm is not None else None
+            day.sunshine_relative = _int(extra.get("relativeSunshineDuration"))
         data.daily.append(day)
 
 

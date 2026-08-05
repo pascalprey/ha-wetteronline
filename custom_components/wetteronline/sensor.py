@@ -120,6 +120,7 @@ SENSORS: tuple[WoSensorDescription, ...] = (
         name="Windböen",
         device_class=SensorDeviceClass.WIND_SPEED,
         native_unit_of_measurement=UnitOfSpeed.KILOMETERS_PER_HOUR,
+        state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda d: d.current.wind_gust_speed,
     ),
     WoSensorDescription(
@@ -141,12 +142,14 @@ SENSORS: tuple[WoSensorDescription, ...] = (
         name="Sichtweite",
         device_class=SensorDeviceClass.DISTANCE,
         native_unit_of_measurement=UnitOfLength.KILOMETERS,
+        state_class=SensorStateClass.MEASUREMENT,
         value_fn=_visibility,
     ),
     WoSensorDescription(
+        # Today's forecast UV maximum, not a live reading -- no state_class, in
+        # line with the other "heute" forecast sensors.
         key="uv_index",
         name="UV-Index",
-        state_class=SensorStateClass.MEASUREMENT,
         icon="mdi:weather-sunny-alert",
         value_fn=lambda d: getattr(_day0(d), "uv_index", None),
         attr_fn=lambda d: {"description": getattr(_day0(d), "uv_description", None)},

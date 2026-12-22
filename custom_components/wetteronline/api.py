@@ -80,6 +80,40 @@ _CONDITION_BY_IMAGE = {
     "hail": "hail",
 }
 
+# Symbol codes are "<sky:2><precipitation><intensity>", padded with "_", e.g.
+# "bdsr1_" = bedeckt + Schneeregen + leicht.  Reference:
+# https://expert-2.weatheronline.de/daten/symbole/vorhersagen/standard/symbole_vorhersagen_standard.htm
+_CONDITION_BY_PRECIP = {
+    "r": "rainy",  # Regen
+    "s": "rainy",  # Schauer (NOT Schnee)
+    "sr": "snowy-rainy",  # Schneeregen
+    "srs": "snowy-rainy",  # Schneeregenschauer
+    "sn": "snowy",  # Schneefall
+    "sns": "snowy",  # Schneeschauer
+    "gr": "snowy-rainy",  # gefrierender Regen (same mapping as HA's OWM/NWS)
+    "g": "lightning-rainy",  # Schauer und Gewitter
+    "sg": "lightning-rainy",  # Schneegewitter
+}
+
+# Sky codes; most have a separate night variant starting with "m".
+_CONDITION_BY_SKY = {
+    "so": "sunny",  # sonnig
+    "mo": "clear-night",  # wolkenlos (night)
+    "ms": "partlycloudy",  # meist sonnig (day, despite the "m")
+    "mm": "partlycloudy",  # leicht bewölkt (night)
+    "wb": "partlycloudy",  # unterschiedlich bewölkt
+    "mb": "partlycloudy",  # unterschiedlich bewölkt (night)
+    "bw": "cloudy",  # bewölkt
+    "mw": "cloudy",  # bewölkt (night)
+    "bd": "cloudy",  # bedeckt
+    "md": "cloudy",  # bedeckt (night)
+    "bm": "cloudy",
+    "tr": "cloudy",
+    "nb": "fog",  # neblig
+    "ns": "fog",  # teils neblig
+    "nm": "fog",  # teils neblig (night)
+}
+
 
 # --- data model --------------------------------------------------------------
 
@@ -250,23 +284,13 @@ def _condition(symbol: str | None, image: str | None = None) -> str | None:
         return None
     code = symbol.lower()
     sky = code[:2]
-    rest = code[2:].replace("_", "")
-    night = sky.startswith("m")
-    if "g" in rest:  # Gewitter (thunderstorm)
-        return "lightning-rainy" if ("r" in rest or "s" in rest) else "lightning"
-    if "n" in rest:  # Schnee
-        return "snowy"
-    if "s" in rest or "r" in rest:  # Schauer / Regen
-        return "pouring" if "3" in rest else "rainy"
-    if sky == "so":
-        return "sunny"
-    if sky == "mo":
-        return "clear-night"
-    if sky in ("wb", "mb"):
-        return "partlycloudy"
-    if sky in ("bw", "bd", "bm", "tr", "ns"):
-        return "cloudy"
-    return "clear-night" if night else "partlycloudy"
+    precip = code[2:].rstrip("_").rstrip("0123456789")
+    if precip in _CONDITION_BY_PRECIP:
+        condition = _CONDITION_BY_PRECIP[precip]
+        if condition == "rainy" and "3" in code[2:]:  # ergiebig / kräftig
+            return "pouring"
+        return condition
+    return _CONDITION_BY_SKY.get(sky, "partlycloudy")
 
 
 # --- parsing -----------------------------------------------------------------
